@@ -33,24 +33,24 @@ jobs:
           sudo apt-get install -y \
             bc binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi bison \
             build-essential ccache curl flex gawk git libelf-dev \
-            libncurses-dev libssl-dev lz4 python3 python-is-python3 \
-            unzip wget xz-utils zip
+            libncurses-dev libssl-dev libxml2 lz4 python3 python-is-python3 \
+            wget xz-utils zip
 
       - name: Cache ccache
         uses: actions/cache@v4
         with:
           path: ~/.cache/ccache_suruzan
-          key: ${{ runner.os }}-suruzan-proton-ccache-${{ github.run_id }}
+          key: ${{ runner.os }}-suruzan-zyc-gnuld-ccache-${{ github.run_id }}
           restore-keys: |
-            ${{ runner.os }}-suruzan-proton-ccache-
+            ${{ runner.os }}-suruzan-zyc-gnuld-ccache-
 
-      - name: Download Proton Clang 20210522
+      - name: Download ZyC Clang 16
         run: |
-          mkdir -p "$HOME/proton-clang"
-          wget -q "https://github.com/kdrag0n/proton-clang/archive/refs/tags/20210522.zip" -O proton-clang.zip
-          unzip -q proton-clang.zip -d "$HOME/proton-clang"
-          rm -f proton-clang.zip
-          "$HOME/proton-clang/proton-clang-20210522/bin/clang" --version | head -n 2
+          mkdir -p "$HOME/zyc-clang"
+          wget -q "https://github.com/ZyCromerZ/Clang/releases/download/16.0.6-20260510-release/Clang-16.0.6-20260510.tar.gz" -O zyc-clang.tar.gz
+          tar -xzf zyc-clang.tar.gz -C "$HOME/zyc-clang"
+          rm -f zyc-clang.tar.gz "$HOME/zyc-clang/bin/ld"
+          "$HOME/zyc-clang/bin/clang" --version | head -n 2
           aarch64-linux-gnu-ld --version | head -n 1
 
       - name: Setup SukiSU-Ultra
@@ -67,7 +67,7 @@ jobs:
           echo "BUILD_DATE=$BUILD_DATE" >> "$GITHUB_ENV"
           echo "SHORT_SHA=$SHORT_SHA" >> "$GITHUB_ENV"
 
-          export PATH="$HOME/proton-clang/proton-clang-20210522/bin:/usr/lib/ccache:$PATH"
+          export PATH="$HOME/zyc-clang/bin:/usr/lib/ccache:$PATH"
           export ARCH=arm64
           export SUBARCH=arm64
           export CCACHE_DIR="$HOME/.cache/ccache_suruzan"

@@ -2,12 +2,12 @@
 set -euo pipefail
 
 # Standalone build script for Suruzan Kernel (alioth / HyperOS)
-TOOLCHAIN_BIN="${TOOLCHAIN_BIN:-$HOME/proton-clang/proton-clang-20210522/bin}"
+TOOLCHAIN_BIN="${TOOLCHAIN_BIN:-$HOME/zyc-clang/bin}"
 DEFCONFIG="${1:-suruzan_alioth_defconfig}"
 ENABLE_KSU="${2:-true}"
 
 if [ ! -d "${TOOLCHAIN_BIN}" ]; then
-    echo "Error: Proton Clang toolchain not found at ${TOOLCHAIN_BIN}"
+    echo "Error: ZyC Clang toolchain not found at ${TOOLCHAIN_BIN}"
     exit 1
 fi
 
