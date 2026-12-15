@@ -1,0 +1,172 @@
+name: Build Suruzan HyperOS Kernel (alioth)
+
+on:
+  workflow_dispatch:
+    inputs:
+      defconfig:
+        description: 'Defconfig name'
+        required: true
+        default: 'suruzan_alioth_defconfig'
+      enable_ksu:
+        description: 'Enable SukiSU-Ultra + KPM + SUSFS v1.5.7'
+        required: true
+        type: boolean
+        default: true
+
+env:
+  KBUILD_BUILD_USER: "fuxilover"
+  KBUILD_BUILD_HOST: "suruzan"
+
+jobs:
+  build:
+    name: Build alioth HyperOS (KSU=${{ github.event.inputs.enable_ksu }})
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential ccache curl flex gawk git \
+            libelf-dev libncurses-dev libssl-dev lz4 python3 \
+            python-is-python3 wget xz-utils zip
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache_suruzan
+          key: ${{ runner.os }}-suruzan-ccache-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-suruzan-ccache-
+
+      - name: Download ZyC Clang 16
+        run: |
+          mkdir -p "$HOME/zyc-clang"
+          wget -q "https://github.com/ZyCromerZ/Clang/releases/download/16.0.6-20260510-release/Clang-16.0.6-20260510.tar.gz" -O zyc-clang.tar.gz
+          tar -xzf zyc-clang.tar.gz -C "$HOME/zyc-clang"
+          rm -f zyc-clang.tar.gz
+          "$HOME/zyc-clang/bin/clang" --version | head -n 2
+
+      - name: Setup SukiSU-Ultra
+        if: ${{ github.event.inputs.enable_ksu == 'true' || github.event.inputs.enable_ksu == true }}
+        run: |
+          curl -LSs "https://github.com/liyafe1997/SukiSU-Ultra/raw/4ff14cf0051d04209c4abd5027d99d8e7780ef5b/kernel/setup.sh" | bash -s f4863b20cc8dc0f8cc67418980f022e43014b598
+
+      - name: Build kernel & DTB
+        shell: bash
+        run: |
+          set -eo pipefail
+          BUILD_DATE=$(TZ="Europe/Moscow" date +'%Y%m%d-%H%M')
+          SHORT_SHA=$(git rev-parse --short=8 HEAD)
+          echo "BUILD_DATE=$BUILD_DATE" >> "$GITHUB_ENV"
+          echo "SHORT_SHA=$SHORT_SHA" >> "$GITHUB_ENV"
+
+          export PATH="$HOME/zyc-clang/bin:/usr/lib/ccache:$PATH"
+          export ARCH=arm64
+          export SUBARCH=arm64
+          export CCACHE_DIR="$HOME/.cache/ccache_suruzan"
+          export CCACHE_EXEC=$(command -v ccache)
+          export USE_CCACHE=1
+
+          MAKE_OPTS=(
+            O=out
+            ARCH=arm64
+            SUBARCH=arm64
+            LLVM=1
+            LLVM_IAS=1
+            CC="ccache clang"
+            HOSTCC="ccache clang"
+            CROSS_COMPILE=aarch64-linux-gnu-
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          )
+
+          make "${MAKE_OPTS[@]}" "${{ github.event.inputs.defconfig }}"
+
+          if [ "${{ github.event.inputs.enable_ksu }}" == "true" ]; then
+            scripts/config --file out/.config \
+              -e KSU \
+              -e KSU_MANUAL_HOOK \
+              -e KPM \
+              -e KSU_SUSFS \
+              -e KSU_SUSFS_HAS_MAGIC_MOUNT \
+              -e KSU_SUSFS_SUS_PATH \
+              -e KSU_SUSFS_SUS_MOUNT \
+              -e KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT \
+              -e KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT \
+              -e KSU_SUSFS_SUS_KSTAT \
+              -d KSU_SUSFS_SUS_OVERLAYFS \
+              -e KSU_SUSFS_TRY_UMOUNT \
+              -e KSU_SUSFS_AUTO_ADD_TRY_UMOUNT_FOR_BIND_MOUNT \
+              -e KSU_SUSFS_SPOOF_UNAME \
+              -e KSU_SUSFS_ENABLE_LOG \
+              -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+              -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+              -e KSU_SUSFS_OPEN_REDIRECT \
+              -d KSU_SUSFS_SUS_SU
+          else
+            scripts/config --file out/.config -d KSU
+          fi
+
+          make "${MAKE_OPTS[@]}" olddefconfig
+
+          echo "=== Verified config options ==="
+          grep -E '^CONFIG_(XIAOMI_MIUI|MILLET|MIGT|EROFS_FS|ZRAM_DEF_COMP_ZSTD|ZRAM_WRITEBACK|F2FS_FS_COMPRESSION|DEFAULT_BBR|HZ_300|KALLSYMS_ALL|KSU|KPM|KSU_SUSFS)=' out/.config
+          for sym in XIAOMI_MIUI MILLET MIGT EROFS_FS ZRAM_DEF_COMP_ZSTD ZRAM_WRITEBACK F2FS_FS_COMPRESSION DEFAULT_BBR HZ_300 KALLSYMS_ALL; do
+            grep -q "^CONFIG_${sym}=y$" out/.config
+          done
+          if [ "${{ github.event.inputs.enable_ksu }}" == "true" ]; then
+            for sym in KSU KPM KSU_SUSFS; do
+              grep -q "^CONFIG_${sym}=y$" out/.config
+            done
+          fi
+
+          make -j"$(nproc)" "${MAKE_OPTS[@]}" 2>&1 | tee compile.log
+
+          test -f out/arch/arm64/boot/Image
+          grep -q '#define SUSFS_VERSION "v1.5.7"' include/linux/susfs.h
+
+          find out/arch/arm64/boot/dts -name '*.dtb' -exec cat {} + > out/arch/arm64/boot/dtb
+          test -s out/arch/arm64/boot/dtb
+
+      - name: Patch Image for KPM and pack AnyKernel3 zip
+        shell: bash
+        run: |
+          set -eo pipefail
+          if [ "${{ github.event.inputs.enable_ksu }}" == "true" ]; then
+            pushd out/arch/arm64/boot >/dev/null
+            wget -q "https://github.com/SukiSU-Ultra/SukiSU_KernelPatch_patch/releases/download/0.12.0/patch_linux" -O patch_linux
+            chmod +x patch_linux
+            ./patch_linux
+            test -f oImage
+            mv -f oImage Image
+            popd >/dev/null
+            TAG_STR="SukiSU-KPM-SUSFS157"
+          else
+            TAG_STR="NoKSU"
+          fi
+
+          rm -rf anykernel
+          git clone https://github.com/liyafe1997/AnyKernel3 -b kona --single-branch --depth=1 anykernel
+          mkdir -p anykernel/kernels
+          cp out/arch/arm64/boot/Image anykernel/kernels/
+          cp out/arch/arm64/boot/dtb anykernel/kernels/
+
+          sed -i '/ui_print "  -> \$os_string is detected!";/a ui_print "  -> Suruzan Kernel (HyperOS / alioth)";' anykernel/anykernel.sh
+
+          ZIP_NAME="Suruzan-alioth-HyperOS-${TAG_STR}-${BUILD_DATE}-${SHORT_SHA}.zip"
+          (cd anykernel && zip -r9 "../${ZIP_NAME}" ./* -x .git .gitignore out/ ./*.zip)
+          ls -lh "${ZIP_NAME}"
+
+      - name: Upload build artifact and log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Suruzan-alioth-HyperOS-${{ env.BUILD_DATE || github.run_number }}
+          path: |
+            Suruzan-*.zip
+            compile.log
+          retention-days: 14
