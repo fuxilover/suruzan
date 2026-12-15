@@ -114,8 +114,8 @@ jobs:
           make "${MAKE_OPTS[@]}" olddefconfig
 
           echo "=== Verified config options ==="
-          grep -E '^CONFIG_(XIAOMI_MIUI|MILLET|MIGT|EROFS_FS|ZRAM_DEF_COMP_ZSTD|ZRAM_WRITEBACK|F2FS_FS_COMPRESSION|DEFAULT_BBR|HZ_300|KALLSYMS_ALL|KSU|KPM|KSU_SUSFS)=' out/.config
-          for sym in XIAOMI_MIUI MILLET MIGT EROFS_FS ZRAM_DEF_COMP_ZSTD ZRAM_WRITEBACK F2FS_FS_COMPRESSION DEFAULT_BBR HZ_300 KALLSYMS_ALL; do
+          grep -E '^CONFIG_(SURUZAN_CORE|NOMOUNT|EROFS_FS_PCPU_KTHREAD|EROFS_FS_PCPU_KTHREAD_HIPRI|XIAOMI_MIUI|MILLET|MIGT|EROFS_FS|ZRAM_DEF_COMP_ZSTD|ZRAM_WRITEBACK|F2FS_FS_COMPRESSION|DEFAULT_BBR|HZ_300|KALLSYMS_ALL|KSU|KPM|KSU_SUSFS)=' out/.config
+          for sym in SURUZAN_CORE NOMOUNT EROFS_FS_PCPU_KTHREAD EROFS_FS_PCPU_KTHREAD_HIPRI XIAOMI_MIUI MILLET MIGT EROFS_FS ZRAM_DEF_COMP_ZSTD ZRAM_WRITEBACK F2FS_FS_COMPRESSION DEFAULT_BBR HZ_300 KALLSYMS_ALL; do
             grep -q "^CONFIG_${sym}=y$" out/.config
           done
           if [ "${{ github.event.inputs.enable_ksu }}" == "true" ]; then
@@ -128,6 +128,8 @@ jobs:
 
           test -f out/arch/arm64/boot/Image
           grep -q '#define SUSFS_VERSION "v1.5.7"' include/linux/susfs.h
+          grep -q '\-Suruzan-v1.0' out/include/generated/utsrelease.h
+          grep -q 'Suruzan Clang 16.0.6' out/include/generated/compile.h
 
           find out/arch/arm64/boot/dts -name '*.dtb' -exec cat {} + > out/arch/arm64/boot/dtb
           test -s out/arch/arm64/boot/dtb
@@ -155,9 +157,9 @@ jobs:
           cp out/arch/arm64/boot/Image anykernel/kernels/
           cp out/arch/arm64/boot/dtb anykernel/kernels/
 
-          sed -i '/ui_print "  -> \$os_string is detected!";/a ui_print "  -> Suruzan Kernel (HyperOS / alioth)";' anykernel/anykernel.sh
+          sed -i '/ui_print "  -> \$os_string is detected!";/a ui_print "  -> Suruzan Kernel v1.0 (alioth / HyperOS)";\nui_print "  -> SukiSU-Ultra + KPM + SUSFS v1.5.7 + NoMount + Stock Freq";' anykernel/anykernel.sh
 
-          ZIP_NAME="Suruzan-alioth-HyperOS-${TAG_STR}-${BUILD_DATE}-${SHORT_SHA}.zip"
+          ZIP_NAME="Suruzan-v1.0-alioth-HyperOS-${TAG_STR}-${BUILD_DATE}-${SHORT_SHA}.zip"
           (cd anykernel && zip -r9 "../${ZIP_NAME}" ./* -x .git .gitignore out/ ./*.zip)
           ls -lh "${ZIP_NAME}"
 
