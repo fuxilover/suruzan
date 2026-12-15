@@ -2,12 +2,12 @@
 set -euo pipefail
 
 # Standalone build script for Suruzan Kernel (alioth / HyperOS)
-TOOLCHAIN_BIN="${TOOLCHAIN_BIN:-$HOME/zyc-clang/bin}"
+TOOLCHAIN_BIN="${TOOLCHAIN_BIN:-$HOME/proton-clang/proton-clang-20210522/bin}"
 DEFCONFIG="${1:-suruzan_alioth_defconfig}"
 ENABLE_KSU="${2:-true}"
 
 if [ ! -d "${TOOLCHAIN_BIN}" ]; then
-    echo "Error: Clang toolchain not found at ${TOOLCHAIN_BIN}"
+    echo "Error: Proton Clang toolchain not found at ${TOOLCHAIN_BIN}"
     exit 1
 fi
 
@@ -21,12 +21,11 @@ MAKE_OPTS=(
     O=out
     ARCH=arm64
     SUBARCH=arm64
-    LLVM=1
-    LLVM_IAS=1
     CC="ccache clang"
-    HOSTCC="ccache clang"
     CROSS_COMPILE=aarch64-linux-gnu-
     CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+    CROSS_COMPILE_COMPAT=arm-linux-gnueabi-
+    CLANG_TRIPLE=aarch64-linux-gnu-
 )
 
 if [ "${ENABLE_KSU}" = "true" ] || [ "${ENABLE_KSU}" = "ksu" ]; then
@@ -45,7 +44,7 @@ if [ "${ENABLE_KSU}" = "true" ] || [ "${ENABLE_KSU}" = "ksu" ]; then
         -e KPM \
         -e KSU_SUSFS \
         -e KSU_SUSFS_HAS_MAGIC_MOUNT \
-        -e KSU_SUSFS_SUS_PATH \
+        -d KSU_SUSFS_SUS_PATH \
         -e KSU_SUSFS_SUS_MOUNT \
         -e KSU_SUSFS_AUTO_ADD_SUS_KSU_DEFAULT_MOUNT \
         -e KSU_SUSFS_AUTO_ADD_SUS_BIND_MOUNT \
@@ -57,7 +56,7 @@ if [ "${ENABLE_KSU}" = "true" ] || [ "${ENABLE_KSU}" = "ksu" ]; then
         -e KSU_SUSFS_ENABLE_LOG \
         -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
         -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
-        -e KSU_SUSFS_OPEN_REDIRECT \
+        -d KSU_SUSFS_OPEN_REDIRECT \
         -d KSU_SUSFS_SUS_SU
     TAG_STR="SukiSU-KPM-SUSFS157"
 else
@@ -69,26 +68,39 @@ make "${MAKE_OPTS[@]}" olddefconfig
 make -j"$(nproc)" "${MAKE_OPTS[@]}" 2>&1 | tee compile.log
 
 test -f out/arch/arm64/boot/Image
-find out/arch/arm64/boot/dts -name '*.dtb' -exec cat {} + > out/arch/arm64/boot/dtb
-
-if [ "${ENABLE_KSU}" = "true" ] || [ "${ENABLE_KSU}" = "ksu" ]; then
-    pushd out/arch/arm64/boot >/dev/null
-    wget -q "https://github.com/SukiSU-Ultra/SukiSU_KernelPatch_patch/releases/download/0.12.0/patch_linux" -O patch_linux
-    chmod +x patch_linux
-    ./patch_linux
-    mv -f oImage Image
-    popd >/dev/null
-fi
+cat \
+    out/arch/arm64/boot/dts/vendor/qcom/kona.dtb \
+    out/arch/arm64/boot/dts/vendor/qcom/kona-v2.dtb \
+    out/arch/arm64/boot/dts/vendor/qcom/kona-v2.1.dtb \
+    > out/arch/arm64/boot/dtb
 
 rm -rf anykernel
 git clone https://github.com/liyafe1997/AnyKernel3 -b kona --single-branch --depth=1 anykernel
 mkdir -p anykernel/kernels
-cp out/arch/arm64/boot/Image anykernel/kernels/
-cp out/arch/arm64/boot/dtb anykernel/kernels/
-sed -i '/ui_print "  -> \$os_string is detected!";/a ui_print "  -> Suruzan Kernel v1.0 (alioth / HyperOS)";' anykernel/anykernel.sh
+sed -i 's|^# mv \$home/kernels/dtb \$home/dtb;|mv $home/kernels/dtb $home/dtb;|' anykernel/anykernel.sh
+sed -i '/ui_print "  -> \$os_string is detected!";/a ui_print "  -> Suruzan Kernel v1.0.1 (alioth / HyperOS)";' anykernel/anykernel.sh
+cp out/arch/arm64/boot/dtb anykernel/kernels/dtb
 
 BUILD_DATE=$(date +'%Y%m%d-%H%M')
 SHORT_SHA=$(git rev-parse --short=8 HEAD)
-ZIP_NAME="Suruzan-v1.0-alioth-HyperOS-${TAG_STR}-${BUILD_DATE}-${SHORT_SHA}.zip"
-(cd anykernel && zip -r9 "../${ZIP_NAME}" ./* -x .git .gitignore out/ ./*.zip)
-echo "Built ${ZIP_NAME}"
+
+if [ "${ENABLE_KSU}" = "true" ] || [ "${ENABLE_KSU}" = "ksu" ]; then
+    cp out/arch/arm64/boot/Image anykernel/kernels/Image
+    ZIP_NOKPM="Suruzan-v1.0.1-alioth-HyperOS-SukiSU-SUSFS157-NoKPM-${BUILD_DATE}-${SHORT_SHA}.zip"
+    (cd anykernel && zip -r9 "../${ZIP_NOKPM}" ./* -x .git .gitignore out/ ./*.zip)
+
+    pushd out/arch/arm64/boot >/dev/null
+    wget -q "https://github.com/SukiSU-Ultra/SukiSU_KernelPatch_patch/releases/download/0.12.0/patch_linux" -O patch_linux
+    chmod +x patch_linux
+    ./patch_linux
+    cp oImage ../../../anykernel/kernels/Image
+    popd >/dev/null
+    ZIP_KPM="Suruzan-v1.0.1-alioth-HyperOS-SukiSU-KPM-SUSFS157-${BUILD_DATE}-${SHORT_SHA}.zip"
+    (cd anykernel && zip -r9 "../${ZIP_KPM}" ./* -x .git .gitignore out/ ./*.zip)
+    echo "Built ${ZIP_NOKPM} and ${ZIP_KPM}"
+else
+    cp out/arch/arm64/boot/Image anykernel/kernels/Image
+    ZIP_NAME="Suruzan-v1.0.1-alioth-HyperOS-${TAG_STR}-${BUILD_DATE}-${SHORT_SHA}.zip"
+    (cd anykernel && zip -r9 "../${ZIP_NAME}" ./* -x .git .gitignore out/ ./*.zip)
+    echo "Built ${ZIP_NAME}"
+fi
