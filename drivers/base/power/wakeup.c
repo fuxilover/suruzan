@@ -22,6 +22,7 @@
 #include <linux/irq.h>
 #include <linux/interrupt.h>
 #include <linux/irqdesc.h>
+#include <linux/suruzan.h>
 
 #include "power.h"
 
@@ -544,6 +545,11 @@ static void wakeup_source_activate(struct wakeup_source *ws)
 	if (WARN_ONCE(wakeup_source_not_registered(ws),
 			"unregistered wakeup source\n"))
 		return;
+
+#ifdef CONFIG_SURUZAN_CORE
+	if (suruzan_is_wakelock_blocked(ws->name))
+		return;
+#endif
 
 	ws->active = true;
 	ws->active_count++;
