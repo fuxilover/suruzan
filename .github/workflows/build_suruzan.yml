@@ -117,13 +117,28 @@ jobs:
           cat "$DTS_OUT/kona.dtb" "$DTS_OUT/kona-v2.dtb" "$DTS_OUT/kona-v2.1.dtb" > dtb.img
           python3 scripts/ufdt/libufdt/utils/src/mkdtboimg.py create dtbo.img --page_size=4096 "$DTS_OUT"/*.dtbo
 
+          # Build 5000 mAh (5k / BM53) DTBO variant from source
+          ALIOTH_DTSI=arch/arm64/boot/dts/vendor/qcom/alioth-sm8250.dtsi
+          cp "$ALIOTH_DTSI" "${ALIOTH_DTSI}.bak"
+          sed -i '/qcom,k11a-batt-profile;/d;/fg-gen4-batterydata-alioth-FMT-4520mah\.dtsi/d;/fg-gen4-batterydata-alioth-GY-4520mah\.dtsi/d' "$ALIOTH_DTSI"
+          if grep -qE 'qcom,k11a-batt-profile;|fg-gen4-batterydata-alioth-(FMT|GY)-4520mah\.dtsi' "$ALIOTH_DTSI"; then
+            echo "ERROR: failed to remove 4520mAh profile lines for 5k DTBO build!"
+            mv -f "${ALIOTH_DTSI}.bak" "$ALIOTH_DTSI"
+            exit 1
+          fi
+          make -j"$(nproc)" "${ARGS[@]}" dtbs
+          python3 scripts/ufdt/libufdt/utils/src/mkdtboimg.py create dtbo-5k.img --page_size=4096 "$DTS_OUT"/*.dtbo
+          mv -f "${ALIOTH_DTSI}.bak" "$ALIOTH_DTSI"
+
           # Prepare AnyKernel3 (explicitly flashes boot + dtbo + vendor_boot dtb)
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
           rm -rf anykernel/.git
-          mkdir -p anykernel/kernels
+          mkdir -p anykernel/kernels anykernel/5k
           cp out/arch/arm64/boot/Image anykernel/kernels/Image
           cp dtb.img anykernel/kernels/dtb
           cp dtbo.img anykernel/dtbo.img
+          cp dtbo-5k.img anykernel/5k/dtbo.img
+          cp dtb.img anykernel/5k/dtb
 
           cat << 'AK_EOF' > anykernel/anykernel.sh
           # AnyKernel3 Ramdisk Mod Script
@@ -154,8 +169,27 @@ jobs:
 
           . tools/ak3-core.sh;
 
+          choose_battery_variant() {
+            ui_print " ";
+            case "$(basename "$ZIPFILE" | tr '[:upper:]' '[:lower:]')" in
+              *5k*)
+                ui_print "  -> Battery profile: 5000 mAh (5k detected in filename)";
+                [ -f "$home/5k/dtbo.img" ] || abort "5k/dtbo.img missing, aborting";
+                cp -f "$home/5k/dtbo.img" "$home/dtbo.img";
+                if [ -f "$home/5k/dtb" ]; then
+                  cp -f "$home/5k/dtb" "$home/kernels/dtb";
+                fi;
+                ;;
+              *)
+                ui_print "  -> Battery profile: 4520 mAh (stock; add '5k' to zip name for 5000 mAh)";
+                ;;
+            esac;
+          }
+
           ui_print "  -> Suruzan Kernel v2.1 (alioth / HyperOS / Android 17)";
           ui_print "  -> ReSukiSU (uapi6) + SUSFS v1.5.5 + NoMount + Stock SM8250-AC CPU + GPU UV";
+
+          choose_battery_variant;
 
           mv -f $home/kernels/Image $home/Image;
           dump_boot;
@@ -178,11 +212,13 @@ jobs:
           chmod +x anykernel/anykernel.sh
 
           ZIP_AK3="Suruzan-v2.1-alioth-HyperOS-ReSukiSU-SUSFS155-${BUILD_DATE}-${SHORT_SHA}.zip"
+          ZIP_AK3_5K="Suruzan-v2.1-alioth-HyperOS-ReSukiSU-SUSFS155-5k-${BUILD_DATE}-${SHORT_SHA}.zip"
           (cd anykernel && zip -r9 "../${ZIP_AK3}" ./* -x .git .gitignore out/ ./*.zip)
+          cp "$ZIP_AK3" "$ZIP_AK3_5K"
 
           cp out/arch/arm64/boot/Image ./Image
           ZIP_RAW="Suruzan-v2.1-alioth-HyperOS-raw-${BUILD_DATE}-${SHORT_SHA}.zip"
-          zip -r9 "$ZIP_RAW" Image dtb.img dtbo.img
+          zip -r9 "$ZIP_RAW" Image dtb.img dtbo.img dtbo-5k.img
           ls -lh Suruzan-v2.1-*.zip
 
       - name: Upload build artifacts and logs

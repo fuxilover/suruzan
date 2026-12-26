@@ -13,6 +13,7 @@ Standalone SM8250 HyperOS kernel with Android 17 BPF backport, **ReSukiSU (`uapi
 - **Custom `CONFIG_SURUZAN_CORE` sysfs (`/sys/kernel/suruzan/`):** `version`, `features`, `wl_enabled`, `wl_blocklist`, `wl_blocked_count`, `fsync_enabled`
 - **HyperOS & I/O Tuning:** `CONFIG_RTMM=y`, `CONFIG_ZRAM_WRITEBACK=y`, `CONFIG_HZ_300=y`, `CONFIG_DEFAULT_BBR=y`, `CONFIG_EROFS_FS=y`, `CONFIG_EROFS_FS_PCPU_KTHREAD_HIPRI=y`, `CONFIG_F2FS_FS_COMPRESSION=y`, `CONFIG_TASK_DELAY_ACCT=y`, `CONFIG_USB_SERIAL_CH341=y`, `CONFIG_USB_SERIAL_PL2303=y`
 - **Fixed AnyKernel3 packaging:** updates `boot`, `dtbo`, and `vendor_boot` (`dtb`).
+- **5000 mAh (`5k` / BM53) battery support:** includes both stock 4520 mAh and 5000 mAh `dtbo.img` profiles. Flash the `-5k-*.zip` archive directly for a 5000 mAh modded battery, or the standard archive for stock 4520 mAh (renaming the standard archive to include `5k` in the filename also enables the 5000 mAh profile automatically).
 
 ## Supported Managers
 - **KowSU v3.3.0+**, **KernelSU Official v3.x**, **ReSukiSU / BakaSU** (`uapi: 6`) + SUSFS module for **`v1.5.5`**.
