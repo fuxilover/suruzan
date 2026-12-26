@@ -1,0 +1,209 @@
+name: Build Suruzan v2.0 HyperOS Kernel (alioth / Android 17)
+
+on:
+  workflow_dispatch:
+    inputs:
+      defconfig:
+        description: 'Defconfig path'
+        required: true
+        default: 'suruzan_alioth_defconfig'
+      gcc_url:
+        description: 'Eva GCC 17 download URL (.xz)'
+        required: true
+        default: 'https://github.com/mvaisakh/gcc-build/releases/download/15112026/eva-gcc-arm64-15112026.xz'
+
+env:
+  KBUILD_BUILD_USER: "fuxilover"
+  KBUILD_BUILD_HOST: "suruzan"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout kernel
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libncurses-dev bison flex libssl-dev libelf-dev bc zip gcc-arm-linux-gnueabi python3 python-is-python3 git wget curl device-tree-compiler zstd xz-utils ccache
+
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache_suruzan_v2
+          key: ccache-suruzan-v2-${{ github.sha }}
+          restore-keys: |
+            ccache-suruzan-v2-
+
+      - name: Download Eva GCC 17
+        run: |
+          mkdir -p tc/gcc
+          wget -q "${{ github.event.inputs.gcc_url }}" -O tc/gcc.tar.xz
+          tar -xf tc/gcc.tar.xz -C tc/gcc --strip-components=1
+          rm -f tc/gcc.tar.xz
+
+      - name: Build kernel, DTBs, DTBO, and package AnyKernel3 (NoKPM + KPM)
+        shell: bash
+        run: |
+          set -eo pipefail
+          BUILD_DATE=$(TZ="Europe/Moscow" date +'%Y%m%d-%H%M')
+          SHORT_SHA=$(git rev-parse --short=8 HEAD)
+          echo "BUILD_DATE=$BUILD_DATE" >> "$GITHUB_ENV"
+          echo "SHORT_SHA=$SHORT_SHA" >> "$GITHUB_ENV"
+
+          export PATH="$PWD/tc/gcc/bin:/usr/lib/ccache:$PATH"
+          GCC_PREFIX=$(find "$PWD/tc/gcc/bin" -name '*-gcc' | head -n1 | sed 's/.*\///;s/gcc$//')
+          echo "Detected GCC prefix: $GCC_PREFIX"
+          "${GCC_PREFIX}gcc" --version | head -n1
+
+          export ARCH=arm64
+          export CCACHE_DIR="$HOME/.cache/ccache_suruzan_v2"
+          export USE_CCACHE=1
+          ccache -M 4G || true
+
+          ARGS=(
+            O=out
+            ARCH=arm64
+            CROSS_COMPILE="ccache ${GCC_PREFIX}"
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+            CROSS_COMPILE_COMPAT=arm-linux-gnueabi-
+            KCFLAGS=-Wno-error
+          )
+
+          make "${ARGS[@]}" "${{ github.event.inputs.defconfig }}"
+
+          for sym in \
+            'CONFIG_LOCALVERSION="-Suruzan-v2.0"' \
+            'CONFIG_BPF_LSM=y' \
+            'CONFIG_FUSE_BPF=y' \
+            'CONFIG_SURUZAN_CORE=y' \
+            'CONFIG_NOMOUNT=y' \
+            'CONFIG_KSU=y' \
+            'CONFIG_KSU_MANUAL_HOOK=y' \
+            'CONFIG_KSU_MULTI_MANAGER_SUPPORT=y' \
+            'CONFIG_KPM=y' \
+            'CONFIG_KSU_SUSFS=y' \
+            'CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT=y' \
+            'CONFIG_TASK_DELAY_ACCT=y' \
+            'CONFIG_USB_SERIAL_CH341=y' \
+            'CONFIG_USB_SERIAL_PL2303=y' \
+            'CONFIG_ZRAM_WRITEBACK=y' \
+            'CONFIG_HZ_300=y' \
+            'CONFIG_DEFAULT_BBR=y' \
+            'CONFIG_F2FS_FS_COMPRESSION=y' \
+            'CONFIG_KALLSYMS_ALL=y'; do
+            echo "Checking $sym ..."
+            grep -q "^${sym}$" out/.config
+          done
+
+          make -j"$(nproc)" "${ARGS[@]}" dtbs
+          make -j"$(nproc)" "${ARGS[@]}" 2>&1 | tee compile.log
+
+          test -f out/arch/arm64/boot/Image
+          test -f out/drivers/misc/suruzan/suruzan_core.o
+          grep -q 'SUSFS_VERSION: v1.5.5' compile.log
+          grep -q 'SukiSU: Manual hooking enabled!' compile.log
+          grep -q 'Suruzan GCC 17' out/include/generated/compile.h
+
+          DTS_OUT=out/arch/arm64/boot/dts/vendor/qcom
+          cat "$DTS_OUT/kona.dtb" "$DTS_OUT/kona-v2.dtb" "$DTS_OUT/kona-v2.1.dtb" > dtb.img
+          python3 scripts/ufdt/libufdt/utils/src/mkdtboimg.py create dtbo.img --page_size=4096 "$DTS_OUT"/*.dtbo
+
+          # Prepare AnyKernel3 (explicitly flashes boot + dtbo + vendor_boot dtb)
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
+          rm -rf anykernel/.git
+          mkdir -p anykernel/kernels
+          cp dtb.img anykernel/kernels/dtb
+          cp dtbo.img anykernel/dtbo.img
+
+          cat << 'AK_EOF' > anykernel/anykernel.sh
+          # AnyKernel3 Ramdisk Mod Script
+          # Suruzan v2.0 (alioth / HyperOS OS4.0 / Android 17)
+
+          ## AnyKernel setup
+          properties() { '
+          kernel.string=Suruzan Kernel v2.0 (alioth / HyperOS / Android 17)
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=1
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=alioth
+          device.name2=aliothin
+          device.name3=
+          device.name4=
+          device.name5=
+          supported.versions=
+          supported.patchlevels=
+          '; } # end properties
+
+          ## AnyKernel boot + dtbo install
+          block=/dev/block/bootdevice/by-name/boot;
+          is_slot_device=1;
+          ramdisk_compression=auto;
+          patch_vbmeta_flag=auto;
+
+          . tools/ak3-core.sh;
+
+          ui_print "  -> Suruzan Kernel v2.0 (alioth / HyperOS / Android 17)";
+          ui_print "  -> Stock SM8250-AC CPU + GPU UV + BPF A17 + SukiSU-Ultra + SUSFS v1.5.5 + NoMount";
+
+          mv -f $home/kernels/Image $home/Image;
+          dump_boot;
+          write_boot;
+          ## end boot + dtbo install
+
+          ## AnyKernel vendor_boot install (updates DTB!)
+          block=/dev/block/bootdevice/by-name/vendor_boot;
+          is_slot_device=1;
+          ramdisk_compression=auto;
+          patch_vbmeta_flag=auto;
+
+          reset_ak;
+          mv -f $home/kernels/dtb $home/dtb;
+          dump_boot;
+          write_boot;
+          ## end vendor_boot install
+          AK_EOF
+          sed -i 's/^          //' anykernel/anykernel.sh
+          chmod +x anykernel/anykernel.sh
+
+          # 1. NoKPM AnyKernel3 zip
+          cp out/arch/arm64/boot/Image anykernel/kernels/Image
+          ZIP_NOKPM="Suruzan-v2.0-alioth-HyperOS-SukiSU-SUSFS155-NoKPM-${BUILD_DATE}-${SHORT_SHA}.zip"
+          (cd anykernel && zip -r9 "../${ZIP_NOKPM}" ./* -x .git .gitignore out/ ./*.zip)
+
+          # 2. KPM patch_linux (0.12.0) -> oImage (non-fatal if unsupported)
+          pushd out/arch/arm64/boot >/dev/null
+          wget -q "https://github.com/SukiSU-Ultra/SukiSU_KernelPatch_patch/releases/download/0.12.0/patch_linux" -O patch_linux
+          chmod +x patch_linux
+          ./patch_linux 2>&1 | tee "$GITHUB_WORKSPACE/patch_linux.log" || true
+          popd >/dev/null
+
+          if [ -f out/arch/arm64/boot/oImage ]; then
+            cp out/arch/arm64/boot/oImage anykernel/kernels/Image
+            ZIP_KPM="Suruzan-v2.0-alioth-HyperOS-SukiSU-KPM-SUSFS155-${BUILD_DATE}-${SHORT_SHA}.zip"
+            (cd anykernel && zip -r9 "../${ZIP_KPM}" ./* -x .git .gitignore out/ ./*.zip)
+          else
+            echo "WARNING: patch_linux did not produce oImage; uploading NoKPM zip only" | tee -a patch_linux.log
+          fi
+
+          # 3. Also save raw zip
+          cp out/arch/arm64/boot/Image ./Image
+          ZIP_RAW="Suruzan-v2.0-alioth-HyperOS-raw-${BUILD_DATE}-${SHORT_SHA}.zip"
+          zip -r9 "$ZIP_RAW" Image dtb.img dtbo.img
+          ls -lh Suruzan-v2.0-*.zip patch_linux.log
+
+      - name: Upload build artifacts and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Suruzan-v2.0-alioth-HyperOS-${{ env.BUILD_DATE || github.run_number }}
+          path: |
+            compile.log
+            patch_linux.log
+            Suruzan-v2.0-*.zip
+          retention-days: 14
