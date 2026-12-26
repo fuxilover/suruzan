@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0
+config SURUZAN_CORE
+	bool "Suruzan Kernel core sysfs interface, wakelock blocker and fsync toggle"
+	default y
+	help
+	  Exposes /sys/kernel/suruzan/ sysfs attributes (version, features,
+	  runtime wakelock blocker, and dynamic fsync toggle) for Suruzan Kernel.
