@@ -162,10 +162,10 @@ jobs:
           '; } # end properties
 
           ## AnyKernel boot + dtbo install
-          block=/dev/block/bootdevice/by-name/boot;
-          is_slot_device=1;
-          ramdisk_compression=auto;
-          patch_vbmeta_flag=auto;
+          BLOCK=boot;
+          IS_SLOT_DEVICE=1;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
 
           . tools/ak3-core.sh;
 
@@ -174,10 +174,10 @@ jobs:
             case "$(basename "$ZIPFILE" | tr '[:upper:]' '[:lower:]')" in
               *5k*)
                 ui_print "  -> Battery profile: 5000 mAh (5k detected in filename)";
-                [ -f "$home/5k/dtbo.img" ] || abort "5k/dtbo.img missing, aborting";
-                cp -f "$home/5k/dtbo.img" "$home/dtbo.img";
-                if [ -f "$home/5k/dtb" ]; then
-                  cp -f "$home/5k/dtb" "$home/kernels/dtb";
+                [ -f "$AKHOME/5k/dtbo.img" ] || abort "5k/dtbo.img missing, aborting";
+                cp -f "$AKHOME/5k/dtbo.img" "$AKHOME/dtbo.img";
+                if [ -f "$AKHOME/5k/dtb" ]; then
+                  cp -f "$AKHOME/5k/dtb" "$AKHOME/kernels/dtb";
                 fi;
                 ;;
               *)
@@ -191,19 +191,20 @@ jobs:
 
           choose_battery_variant;
 
-          mv -f $home/kernels/Image $home/Image;
+          mv -f "$AKHOME/kernels/Image" "$AKHOME/Image";
           dump_boot;
           write_boot;
           ## end boot + dtbo install
 
           ## AnyKernel vendor_boot install (updates DTB!)
-          block=/dev/block/bootdevice/by-name/vendor_boot;
-          is_slot_device=1;
-          ramdisk_compression=auto;
-          patch_vbmeta_flag=auto;
+          BLOCK=vendor_boot;
+          IS_SLOT_DEVICE=1;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
 
+          rm -f "$AKHOME/Image";
           reset_ak;
-          mv -f $home/kernels/dtb $home/dtb;
+          mv -f "$AKHOME/kernels/dtb" "$AKHOME/dtb";
           dump_boot;
           write_boot;
           ## end vendor_boot install
