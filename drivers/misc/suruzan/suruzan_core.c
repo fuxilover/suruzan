@@ -116,7 +116,7 @@ static ssize_t suruzan_features_show(struct kobject *kobj,
 	pos += scnprintf(buf + pos, PAGE_SIZE - pos, "nomount ");
 #endif
 #ifdef CONFIG_KSU
-	pos += scnprintf(buf + pos, PAGE_SIZE - pos, "sukisu_kpm ");
+	pos += scnprintf(buf + pos, PAGE_SIZE - pos, "resukisu_uapi6 ");
 #endif
 #ifdef CONFIG_KSU_SUSFS
 	pos += scnprintf(buf + pos, PAGE_SIZE - pos, "susfs_155 ");

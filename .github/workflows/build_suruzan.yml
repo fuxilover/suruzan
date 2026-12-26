@@ -1,4 +1,4 @@
-name: Build Suruzan v2.0 HyperOS Kernel (alioth / Android 17)
+name: Build Suruzan v2.1 HyperOS Kernel (alioth / Android 17)
 
 on:
   workflow_dispatch:
@@ -45,7 +45,7 @@ jobs:
           tar -xf tc/gcc.tar.xz -C tc/gcc --strip-components=1
           rm -f tc/gcc.tar.xz
 
-      - name: Build kernel, DTBs, DTBO, and package AnyKernel3 (NoKPM + KPM)
+      - name: Build kernel, DTBs, DTBO, and package AnyKernel3
         shell: bash
         run: |
           set -eo pipefail
@@ -76,7 +76,7 @@ jobs:
           make "${ARGS[@]}" "${{ github.event.inputs.defconfig }}"
 
           for sym in \
-            'CONFIG_LOCALVERSION="-Suruzan-v2.0"' \
+            'CONFIG_LOCALVERSION="-Suruzan-v2.1"' \
             'CONFIG_BPF_LSM=y' \
             'CONFIG_FUSE_BPF=y' \
             'CONFIG_SURUZAN_CORE=y' \
@@ -84,7 +84,6 @@ jobs:
             'CONFIG_KSU=y' \
             'CONFIG_KSU_MANUAL_HOOK=y' \
             'CONFIG_KSU_MULTI_MANAGER_SUPPORT=y' \
-            'CONFIG_KPM=y' \
             'CONFIG_KSU_SUSFS=y' \
             'CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT=y' \
             'CONFIG_TASK_DELAY_ACCT=y' \
@@ -99,13 +98,19 @@ jobs:
             grep -q "^${sym}$" out/.config
           done
 
+          if grep -q '^CONFIG_KSU_SUSFS_V2_INLINE=y$' out/.config; then
+            echo "ERROR: CONFIG_KSU_SUSFS_V2_INLINE must stay disabled!"
+            exit 1
+          fi
+
           make -j"$(nproc)" "${ARGS[@]}" dtbs
           make -j"$(nproc)" "${ARGS[@]}" 2>&1 | tee compile.log
 
           test -f out/arch/arm64/boot/Image
           test -f out/drivers/misc/suruzan/suruzan_core.o
           grep -q 'SUSFS_VERSION: v1.5.5' compile.log
-          grep -q 'SukiSU: Manual hooking enabled!' compile.log
+          grep -q 'BakaSU: using Manual Hook' compile.log
+          grep -q 'Supported Managers: KernelSU Official, KOWSU, BakaSU' compile.log
           grep -q 'Suruzan GCC 17' out/include/generated/compile.h
 
           DTS_OUT=out/arch/arm64/boot/dts/vendor/qcom
@@ -116,16 +121,17 @@ jobs:
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
           rm -rf anykernel/.git
           mkdir -p anykernel/kernels
+          cp out/arch/arm64/boot/Image anykernel/kernels/Image
           cp dtb.img anykernel/kernels/dtb
           cp dtbo.img anykernel/dtbo.img
 
           cat << 'AK_EOF' > anykernel/anykernel.sh
           # AnyKernel3 Ramdisk Mod Script
-          # Suruzan v2.0 (alioth / HyperOS OS4.0 / Android 17)
+          # Suruzan v2.1 (alioth / HyperOS OS4.0 / Android 17)
 
           ## AnyKernel setup
           properties() { '
-          kernel.string=Suruzan Kernel v2.0 (alioth / HyperOS / Android 17)
+          kernel.string=Suruzan Kernel v2.1 (alioth / HyperOS / Android 17)
           do.devicecheck=1
           do.modules=0
           do.systemless=1
@@ -148,8 +154,8 @@ jobs:
 
           . tools/ak3-core.sh;
 
-          ui_print "  -> Suruzan Kernel v2.0 (alioth / HyperOS / Android 17)";
-          ui_print "  -> Stock SM8250-AC CPU + GPU UV + BPF A17 + SukiSU-Ultra + SUSFS v1.5.5 + NoMount";
+          ui_print "  -> Suruzan Kernel v2.1 (alioth / HyperOS / Android 17)";
+          ui_print "  -> ReSukiSU (uapi6) + SUSFS v1.5.5 + NoMount + Stock SM8250-AC CPU + GPU UV";
 
           mv -f $home/kernels/Image $home/Image;
           dump_boot;
@@ -171,39 +177,20 @@ jobs:
           sed -i 's/^          //' anykernel/anykernel.sh
           chmod +x anykernel/anykernel.sh
 
-          # 1. NoKPM AnyKernel3 zip
-          cp out/arch/arm64/boot/Image anykernel/kernels/Image
-          ZIP_NOKPM="Suruzan-v2.0-alioth-HyperOS-SukiSU-SUSFS155-NoKPM-${BUILD_DATE}-${SHORT_SHA}.zip"
-          (cd anykernel && zip -r9 "../${ZIP_NOKPM}" ./* -x .git .gitignore out/ ./*.zip)
+          ZIP_AK3="Suruzan-v2.1-alioth-HyperOS-ReSukiSU-SUSFS155-${BUILD_DATE}-${SHORT_SHA}.zip"
+          (cd anykernel && zip -r9 "../${ZIP_AK3}" ./* -x .git .gitignore out/ ./*.zip)
 
-          # 2. KPM patch_linux (0.12.0) -> oImage (non-fatal if unsupported)
-          pushd out/arch/arm64/boot >/dev/null
-          wget -q "https://github.com/SukiSU-Ultra/SukiSU_KernelPatch_patch/releases/download/0.12.0/patch_linux" -O patch_linux
-          chmod +x patch_linux
-          ./patch_linux 2>&1 | tee "$GITHUB_WORKSPACE/patch_linux.log" || true
-          popd >/dev/null
-
-          if [ -f out/arch/arm64/boot/oImage ]; then
-            cp out/arch/arm64/boot/oImage anykernel/kernels/Image
-            ZIP_KPM="Suruzan-v2.0-alioth-HyperOS-SukiSU-KPM-SUSFS155-${BUILD_DATE}-${SHORT_SHA}.zip"
-            (cd anykernel && zip -r9 "../${ZIP_KPM}" ./* -x .git .gitignore out/ ./*.zip)
-          else
-            echo "WARNING: patch_linux did not produce oImage; uploading NoKPM zip only" | tee -a patch_linux.log
-          fi
-
-          # 3. Also save raw zip
           cp out/arch/arm64/boot/Image ./Image
-          ZIP_RAW="Suruzan-v2.0-alioth-HyperOS-raw-${BUILD_DATE}-${SHORT_SHA}.zip"
+          ZIP_RAW="Suruzan-v2.1-alioth-HyperOS-raw-${BUILD_DATE}-${SHORT_SHA}.zip"
           zip -r9 "$ZIP_RAW" Image dtb.img dtbo.img
-          ls -lh Suruzan-v2.0-*.zip patch_linux.log
+          ls -lh Suruzan-v2.1-*.zip
 
       - name: Upload build artifacts and logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Suruzan-v2.0-alioth-HyperOS-${{ env.BUILD_DATE || github.run_number }}
+          name: Suruzan-v2.1-alioth-HyperOS-${{ env.BUILD_DATE || github.run_number }}
           path: |
             compile.log
-            patch_linux.log
-            Suruzan-v2.0-*.zip
+            Suruzan-v2.1-*.zip
           retention-days: 14
