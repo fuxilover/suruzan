@@ -13,6 +13,9 @@
 #include <linux/namei.h>
 #include <linux/susfs.h>
 #endif // #ifdef CONFIG_KSU_SUSFS_V2_INLINE
+#ifdef CONFIG_KSU_SUSFS
+#include "susfs_v155_bridge.h"
+#endif
 
 #include "compat/kernel_compat.h"
 #include "uapi/supercall.h"
@@ -135,6 +138,10 @@ int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __user 
     // If magic2 is susfs and current process is root
     if (magic2 == SUSFS_MAGIC && ksu_get_uid_t(current_uid()) == 0) {
         return ksu_handle_susfs_cmd(cmd, arg);
+    }
+#elif defined(CONFIG_KSU_SUSFS)
+    if (magic2 == 0xFAFAFAFA && ksu_get_uid_t(current_uid()) == 0) {
+        return ksu_susfs_handle_reboot_cmd(cmd, arg);
     }
 #endif
     return 0;

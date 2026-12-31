@@ -180,11 +180,22 @@ int ksu_handle_setuid(uid_t new_uid, uid_t old_uid)
     ksu_set_current_proc_unprivillege();
 
 #ifdef CONFIG_KSU_SUSFS
-    if (new_uid >= 10000)
-        current->susfs_task_state |= TASK_STRUCT_NON_ROOT_USER_APP_PROC;
+    if (new_uid >= 1000 && new_uid < 10000) {
+        if (susfs_should_umount_zygote_system_process() &&
+            ksu_uid_should_umount(new_uid)) {
 #ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
-    susfs_try_umount_all(new_uid);
+            susfs_try_umount_all(new_uid);
 #endif
+        }
+    } else if (new_uid >= 10000) {
+        task_lock(current);
+        current->susfs_task_state |= TASK_STRUCT_NON_ROOT_USER_APP_PROC;
+        task_unlock(current);
+#ifdef CONFIG_KSU_SUSFS_TRY_UMOUNT
+        if (ksu_uid_should_umount(new_uid))
+            susfs_try_umount_all(new_uid);
+#endif
+    }
 #endif
 
     // Handle kernel umount

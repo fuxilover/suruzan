@@ -4,7 +4,7 @@
 
 #include <linux/types.h>
 
-#define SURUZAN_VERSION_STR "Suruzan v2.1 (4.19.325-alioth-hyperos-a17)"
+#define SURUZAN_VERSION_STR "Suruzan v2.1.1 (4.19.325-alioth-hyperos-a17)"
 
 #ifdef CONFIG_SURUZAN_CORE
 bool suruzan_is_wakelock_blocked(const char *name);
