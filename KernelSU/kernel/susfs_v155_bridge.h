@@ -11,7 +11,6 @@ bool susfs_should_umount_zygote_system_process(void);
 void susfs_try_umount_all(uid_t uid);
 int ksu_susfs_task_prctl(int option, unsigned long arg2, unsigned long arg3,
 			 unsigned long arg4, unsigned long arg5);
-int ksu_susfs_handle_reboot_cmd(unsigned int cmd, void __user **arg);
 bool susfs_is_current_ksu_domain(void);
 bool susfs_is_current_zygote_domain(void);
 bool susfs_is_current_init_domain(void);
@@ -29,11 +28,6 @@ static inline int ksu_susfs_task_prctl(int option, unsigned long arg2,
 				       unsigned long arg5)
 {
 	return -ENOSYS;
-}
-static inline int ksu_susfs_handle_reboot_cmd(unsigned int cmd,
-					      void __user **arg)
-{
-	return 0;
 }
 #endif
 
