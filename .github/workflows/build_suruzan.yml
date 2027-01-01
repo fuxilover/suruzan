@@ -1,4 +1,4 @@
-name: Build Suruzan v2.1.2 HyperOS Kernel (alioth / Android 17)
+name: Build Suruzan v2.1.3 HyperOS Kernel (alioth / Android 17)
 
 on:
   workflow_dispatch:
@@ -76,7 +76,8 @@ jobs:
           make "${ARGS[@]}" "${{ github.event.inputs.defconfig }}"
 
           for sym in \
-            'CONFIG_LOCALVERSION="-Suruzan-v2.1.2"' \
+            'CONFIG_LOCALVERSION="-Suruzan-v2.1.3"' \
+            'CONFIG_CPU_BOOST=y' \
             'CONFIG_BPF_LSM=y' \
             'CONFIG_FUSE_BPF=y' \
             'CONFIG_SURUZAN_CORE=y' \
@@ -142,11 +143,11 @@ jobs:
 
           cat << 'AK_EOF' > anykernel/anykernel.sh
           # AnyKernel3 Ramdisk Mod Script
-          # Suruzan v2.1.2 (alioth / HyperOS OS4.0 / Android 17)
+          # Suruzan v2.1.3 (alioth / HyperOS OS4.0 / Android 17)
 
           ## AnyKernel setup
           properties() { '
-          kernel.string=Suruzan Kernel v2.1.2 (alioth / HyperOS / Android 17)
+          kernel.string=Suruzan Kernel v2.1.3 (alioth / HyperOS / Android 17)
           do.devicecheck=1
           do.modules=0
           do.systemless=1
@@ -186,7 +187,7 @@ jobs:
             esac;
           }
 
-          ui_print "  -> Suruzan Kernel v2.1.2 (alioth / HyperOS / Android 17)";
+          ui_print "  -> Suruzan Kernel v2.1.3 (alioth / HyperOS / Android 17)";
           ui_print "  -> ReSukiSU (uapi6) + SUSFS v1.5.5 + NoMount + Stock SM8250-AC CPU + GPU UV";
 
           choose_battery_variant;
@@ -212,22 +213,22 @@ jobs:
           sed -i 's/^          //' anykernel/anykernel.sh
           chmod +x anykernel/anykernel.sh
 
-          ZIP_AK3="Suruzan-v2.1.2-alioth-HyperOS-ReSukiSU-SUSFS155-${BUILD_DATE}-${SHORT_SHA}.zip"
-          ZIP_AK3_5K="Suruzan-v2.1.2-alioth-HyperOS-ReSukiSU-SUSFS155-5k-${BUILD_DATE}-${SHORT_SHA}.zip"
+          ZIP_AK3="Suruzan-v2.1.3-alioth-HyperOS-ReSukiSU-SUSFS155-${BUILD_DATE}-${SHORT_SHA}.zip"
+          ZIP_AK3_5K="Suruzan-v2.1.3-alioth-HyperOS-ReSukiSU-SUSFS155-5k-${BUILD_DATE}-${SHORT_SHA}.zip"
           (cd anykernel && zip -r9 "../${ZIP_AK3}" ./* -x .git .gitignore out/ ./*.zip)
           cp "$ZIP_AK3" "$ZIP_AK3_5K"
 
           cp out/arch/arm64/boot/Image ./Image
-          ZIP_RAW="Suruzan-v2.1.2-alioth-HyperOS-raw-${BUILD_DATE}-${SHORT_SHA}.zip"
+          ZIP_RAW="Suruzan-v2.1.3-alioth-HyperOS-raw-${BUILD_DATE}-${SHORT_SHA}.zip"
           zip -r9 "$ZIP_RAW" Image dtb.img dtbo.img dtbo-5k.img
-          ls -lh Suruzan-v2.1.2-*.zip
+          ls -lh Suruzan-v2.1.3-*.zip
 
       - name: Upload build artifacts and logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Suruzan-v2.1.2-alioth-HyperOS-${{ env.BUILD_DATE || github.run_number }}
+          name: Suruzan-v2.1.3-alioth-HyperOS-${{ env.BUILD_DATE || github.run_number }}
           path: |
             compile.log
-            Suruzan-v2.1.2-*.zip
+            Suruzan-v2.1.3-*.zip
           retention-days: 14
